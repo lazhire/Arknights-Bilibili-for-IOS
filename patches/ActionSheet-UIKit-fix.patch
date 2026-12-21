@@ -1,0 +1,55 @@
+--- a/Source/Bootstrap.m
++++ b/Source/Bootstrap.m
+@@ -5,11 +5,11 @@
+ #import "ABLoginAdapter.h"
+ #import "ABRuntimeRoute.h"
+ 
+-@interface ABBootstrap : NSObject<UIPopoverPresentationControllerDelegate, UIAdaptivePresentationControllerDelegate>
++@interface ABBootstrap : NSObject
+ @property(nonatomic,strong) UIButton *button;
+ @property(nonatomic,strong) NSTimer *timer;
+ @property(nonatomic,strong) UIWindow *gameWindow;
+-@property(nonatomic,strong) UIAlertController *channelMenu;
++@property(nonatomic,weak) UIAlertController *channelMenu;
+ @property(nonatomic) NSUInteger menuRequest;
+ @property(nonatomic) NSUInteger menuTapCount;
+ @property(nonatomic,copy) NSString *menuState;
+@@ -94,14 +94,6 @@
+     if(menu.presentingViewController) [menu dismissViewControllerAnimated:NO completion:nil];
+     self.menuState=@"closed";
+ }
+-- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController {
+-    if(presentationController.presentedViewController==self.channelMenu) {
+-        self.channelMenu=nil;self.menuState=@"dismissed-outside";
+-    }
+-}
+-- (void)popoverPresentationControllerDidDismissPopover:(UIPopoverPresentationController *)popover {
+-    [self presentationControllerDidDismiss:popover];
+-}
+ - (void)presentMenuAttempt:(NSUInteger)attempt generation:(NSUInteger)generation {
+     if(generation!=self.menuRequest || ABLoginBusy() || ABShouldHideChannelButton()) return;
+     UIViewController *vc=ABTop();
+@@ -126,12 +118,10 @@
+     // Intentionally no Cancel action. On iPad the popover dismisses outside.
+     menu.popoverPresentationController.sourceView=self.button;
+     menu.popoverPresentationController.sourceRect=self.button.bounds;
+-    menu.popoverPresentationController.delegate=self;
+     self.channelMenu=menu;self.menuState=@"presenting";
+     [vc presentViewController:menu animated:YES completion:^{
+         if(weakSelf.channelMenu==menu) weakSelf.menuState=@"visible";
+     }];
+-    menu.presentationController.delegate=self;
+ }
+ - (void)show {
+     self.menuTapCount++;
+@@ -198,6 +188,10 @@
+     }
+     if(self.prepared) ABObserveScene(ABRuntimeScene());
+     [self updateButton];
++    // UIKit releases the sheet after an outside dismissal.
++    if (!self.channelMenu && [self.menuState isEqualToString:@"visible"]) {
++        self.menuState=@"dismissed-outside";
++    }
+     if(self.button.hidden || ABLoginBusy()) [self closeMenu];
+     if(!self.button.hidden) [game bringSubviewToFront:self.button];
+ }
