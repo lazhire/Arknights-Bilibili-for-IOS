@@ -2,13 +2,13 @@
 
 明日方舟 v7.6 修补工具
 
-### iOS 15 / 17 切换菜单闪退排查
+### iOS 15 / 17 切换菜单闪退修复
 
-[UIKit 菜单源码补丁](patches/ActionSheet-UIKit-fix.patch) 供维护者在包含 `Source/Bootstrap.m` 的桥接源码目录应用。当前仓库的 `kit/payload.zip` 和已发布的 v7.6 压缩包均未包含此改动。直接重新打包 IPA 仍会使用原有菜单代码。
+`patch_arknights_bili.py`（`v8.0.1-auto`）现已在打包修补 `ABLoginBridge.dylib` 时自动将 `-[ABBootstrap presentMenuAttempt:generation:]` 中两处 `UIAlertController` 弹窗代理赋值调用（`0x0c5ac` 的 `popoverPresentationController.setDelegate:` 与 `0x0c6c0` 的 `presentationController.setDelegate:`）二进制修补为 ARM64 `NOP`，保留 iPad 按钮锚点且不破坏原有模板偏移。使用本脚本重新修补原包即可生效（已发布的旧版 v7.6 压缩包尚未包含此改动）。
 
-补丁移除两处弹窗代理赋值，保留 iPad 的按钮锚点。菜单转场结束后，界面会检查弹窗是否仍在当前窗口，清理中断或外部关闭后的残留状态。新菜单打开后，旧动画的完成回调会被忽略。
+[UIKit 菜单源码补丁](patches/ActionSheet-UIKit-fix.patch) 仍保留供维护者在包含 `Source/Bootstrap.m` 的桥接源码目录重编时使用。
 
-已通过补丁应用和反向检查。尚未在 iOS 15、17 真机上验证闪退是否解决。
+已完成静态预像校验、往返还原校验与反汇编核对；尚未在 iOS 15 / 17 真机上最终确认。
 
 
 !!!!!写在前面:

@@ -27,7 +27,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-SCRIPT_VERSION = 'v8.0-auto'
+SCRIPT_VERSION = 'v8.0.1-auto'
 BUNDLE_ID = 'com.hypergryph.arknights'
 DYLIB_LOAD_PATH = b'@executable_path/Frameworks/ABLoginBridge.dylib'
 BILI_APP_KEY = 'ea3e65c0259e6ae1a6eabca899fcb6b0'
@@ -70,6 +70,14 @@ BRIDGE_MOV_PATCH_SITES = [
 
 # ADD x0, x8, #offsetof(U8.SDK.SDKInterfaceIOS, m_sdk) sites in ABRuntimeRoute.m
 BRIDGE_MSDK_ADD_SITES = [0x09734, 0x09A04]
+
+# ARM64 NOP sites to skip UIAlertController popoverPresentationController/presentationController
+# setDelegate: calls in -[ABBootstrap presentMenuAttempt:generation:] (fixes iOS 15/17 iPhone crash)
+ARM64_NOP = 0xD503201F
+BRIDGE_ALERT_DELEGATE_NOP_SITES = [
+    (0x0C5AC, 0x940FA6CD, 'popoverPresentationController.setDelegate:'),
+    (0x0C6C0, 0x940FA688, 'presentationController.setDelegate:'),
+]
 
 # CFString descriptors in __DATA_CONST.__cfstring
 BRIDGE_CFSTR_SITES = {
@@ -854,6 +862,11 @@ def verify_and_reset_bridge_to_291(bridge_bytes: bytes) -> bytearray:
         require((w & 0xFFC003FF) == 0x91000100, f'桥接库 m_sdk 指令结构异常 @ 0x{pc:x}')
         struct.pack_into('<I', buf, pc, 0x91000100 | (0xC0 << 10))
 
+    for pc, orig_word, label in BRIDGE_ALERT_DELEGATE_NOP_SITES:
+        w = struct.unpack_from('<I', buf, pc)[0]
+        require(w in (orig_word, ARM64_NOP), f'桥接库弹窗代理指令结构异常 @ 0x{pc:x} ({label})')
+        struct.pack_into('<I', buf, pc, orig_word)
+
     buf[TEMPLATE_TEXT_FREE_START:TEMPLATE_TEXT_FREE_END] = b'\x00' * (TEMPLATE_TEXT_FREE_END - TEMPLATE_TEXT_FREE_START)
     for name, (cf_off, is_utf16, old_text) in BRIDGE_CFSTR_SITES.items():
         orig_cptr, orig_len = BRIDGE_CANONICAL_STR_SLOTS[name]
@@ -902,7 +915,16 @@ def build_retargeted_bridge(
         require(bytes(buf[pc:pc + 4]) == expected_add, f'模板桥接库 m_sdk 偏移指令预像不匹配 @ 0x{pc:x}')
         buf[pc:pc + 4] = new_add
 
-    # 3. Patch CFString constants (in-place when <= template length, else into __TEXT free pool)
+    # 3. NOP out UIAlertController popoverPresentationController/presentationController setDelegate:
+    #    calls in -[ABBootstrap presentMenuAttempt:generation:] to fix iOS 15/17 iPhone crash.
+    for pc, orig_word, label in BRIDGE_ALERT_DELEGATE_NOP_SITES:
+        require(
+            bytes(buf[pc:pc + 4]) == struct.pack('<I', orig_word),
+            f'模板桥接库弹窗代理指令预像不匹配 @ 0x{pc:x} ({label})',
+        )
+        struct.pack_into('<I', buf, pc, ARM64_NOP)
+
+    # 4. Patch CFString constants (in-place when <= template length, else into __TEXT free pool)
     alloc_cursor = TEMPLATE_TEXT_FREE_START
     new_strings = {
         'version': version,
@@ -1152,6 +1174,7 @@ def patch_ipa(ipa_path: Path, output_path: Path, template_payload_path: Path) ->
             'bridge_sha256': sha256_bytes(adapted_bridge),
             'unity_text_sha256': resolved['text_sha256'],
             'sdk_interface_ios_m_sdk_offset': hex(resolved['msdk_offset']),
+            'uikit_alert_delegate_nop_fix': True,
             'channel_experiment': 'Official/Bilibili dual channel selector; auto-resolved IL2CPP & ObjC profile',
             'payment': 'Cancel status 1, message 商品下架; no purchase initiated',
         }
@@ -1183,6 +1206,7 @@ def patch_ipa(ipa_path: Path, output_path: Path, template_payload_path: Path) ->
             'unity_after_sha256': sha256_bytes(patched_uf),
             'unity_text_sha256': resolved['text_sha256'],
             'sdk_interface_ios_m_sdk_offset': hex(resolved['msdk_offset']),
+            'uikit_alert_delegate_nop_fix': True,
             'resolved_symbols': {k: hex(v) for k, v in resolved['symbols'].items()},
             'signed': False,
             'runtime_tested': False,
